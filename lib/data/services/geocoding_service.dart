@@ -4,10 +4,14 @@ import 'package:latlong2/latlong.dart';
 
 class GeocodingService {
 
+  /// Single address → LatLng
   Future<LatLng?> getCoordinatesFromAddress(String address) async {
 
     final url =
-        "https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(address)}&format=json&limit=1";
+        "https://nominatim.openstreetmap.org/search"
+        "?q=${Uri.encodeComponent(address)}"
+        "&format=json"
+        "&limit=1";
 
     final response = await http.get(
       Uri.parse(url),
@@ -28,5 +32,30 @@ class GeocodingService {
     }
 
     return null;
+  }
+
+  /// Search suggestions (Autocomplete style)
+  Future<List<Map<String, dynamic>>> searchAddress(String query) async {
+
+    final url =
+        "https://nominatim.openstreetmap.org/search"
+        "?q=${Uri.encodeComponent(query)}"
+        "&format=json"
+        "&addressdetails=1"
+        "&limit=5";
+
+    final response = await http.get(
+      Uri.parse(url),
+      headers: {
+        'User-Agent': 'route_finder_app'
+      },
+    );
+
+    if (response.statusCode == 200) {
+      final data = json.decode(response.body);
+      return List<Map<String, dynamic>>.from(data);
+    }
+
+    return [];
   }
 }

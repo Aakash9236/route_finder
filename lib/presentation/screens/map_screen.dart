@@ -14,35 +14,58 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
 
+  final MapController _mapController = MapController();
+  final TextEditingController _sourceController = TextEditingController();
+  final TextEditingController _destinationController = TextEditingController();
+
   @override
   void initState() {
     super.initState();
 
-    Future.microtask(() {
-      Provider.of<LocationProvider>(context, listen: false)
-          .fetchCurrentLocation();
+    Future.microtask(() async {
+      final provider =
+      Provider.of<LocationProvider>(context, listen: false);
+
+      await provider.fetchCurrentLocation();
+
+      if (provider.currentLatLng != null) {
+        _sourceController.text = provider.sourceLabel;
+
+        _mapController.move(
+          provider.currentLatLng!,
+          16,
+        );
+      }
     });
+  }
+
+  @override
+  void dispose() {
+    _sourceController.dispose();
+    _destinationController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
 
-    final locationProvider = Provider.of<LocationProvider>(context);
+    final provider = Provider.of<LocationProvider>(context);
 
     return Scaffold(
-      body: locationProvider.isLoading
+      body: provider.isLoading
           ? const Center(child: CircularProgressIndicator())
           : Stack(
         children: [
 
           /// ---------------- MAP ----------------
           FlutterMap(
+            mapController: _mapController,
             options: MapOptions(
-              initialCenter: locationProvider.currentLatLng ??
+              initialCenter: provider.currentLatLng ??
                   const LatLng(28.6139, 77.2090),
               initialZoom: 15,
               onTap: (tapPosition, latLng) {
-                locationProvider.handleMapTap(latLng);
+                provider.handleMapTap(latLng);
               },
             ),
             children: [
@@ -55,10 +78,9 @@ class _MapScreenState extends State<MapScreen> {
               MarkerLayer(
                 markers: [
 
-                  /// 🟢 Source Marker
-                  if (locationProvider.sourceLocation != null)
+                  if (provider.sourceLocation != null)
                     Marker(
-                      point: locationProvider.sourceLocation!,
+                      point: provider.sourceLocation!,
                       width: 50,
                       height: 50,
                       child: const Icon(
@@ -68,10 +90,9 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                     ),
 
-                  /// 🔴 Destination Marker
-                  if (locationProvider.destinationLocation != null)
+                  if (provider.destinationLocation != null)
                     Marker(
-                      point: locationProvider.destinationLocation!,
+                      point: provider.destinationLocation!,
                       width: 50,
                       height: 50,
                       child: const Icon(
@@ -85,7 +106,7 @@ class _MapScreenState extends State<MapScreen> {
             ],
           ),
 
-          /// ---------------- GOOGLE STYLE BOTTOM SHEET ----------------
+          /// ---------------- BOTTOM SHEET ----------------
           Positioned(
             bottom: 0,
             left: 0,
@@ -94,28 +115,18 @@ class _MapScreenState extends State<MapScreen> {
               padding: const EdgeInsets.all(16),
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(25),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 10,
-                  )
-                ],
+                borderRadius:
+                BorderRadius.vertical(top: Radius.circular(25)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
 
-                  /// -------- SOURCE FIELD --------
+                  /// SOURCE FIELD
                   TextField(
-                    readOnly: true,
-                    controller: TextEditingController(
-                      text: locationProvider.sourceLabel,
-                    ),
+                    controller: _sourceController,
                     decoration: InputDecoration(
-                      hintText: "Source",
+                      hintText: "Enter Source",
                       prefixIcon: const Icon(
                         Icons.circle,
                         color: Colors.green,
@@ -124,65 +135,156 @@ class _MapScreenState extends State<MapScreen> {
                       suffixIcon: IconButton(
                         icon: const Icon(Icons.my_location),
                         onPressed: () {
-                          if (locationProvider.currentLatLng != null) {
-                            locationProvider.setSource(
-                              locationProvider.currentLatLng!,
+                          if (provider.currentLatLng != null) {
+
+                            provider.setSource(
+                              provider.currentLatLng!,
                               label: "Current Location",
+                            );
+
+                            _sourceController.text =
+                            "Current Location";
+
+                            _mapController.move(
+                              provider.currentLatLng!,
+                              16,
                             );
                           }
                         },
                       ),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius:
+                        BorderRadius.circular(12),
                       ),
                     ),
-                    onTap: () {
-                      locationProvider.startSelectingSource();
+                    onChanged: (value) {
+                      provider.searchSource(value);
                     },
                   ),
 
+                  /// SOURCE SUGGESTIONS
+                  if (provider.sourceSuggestions.isNotEmpty)
+                    SizedBox(
+                      height: 120,
+                      child: ListView.builder(
+                        itemCount:
+                        provider.sourceSuggestions.length,
+                        itemBuilder: (context, index) {
+                          final place =
+                          provider.sourceSuggestions[index];
+
+                          return ListTile(
+                            title: Text(
+                              place['display_name'],
+                              maxLines: 1,
+                              overflow:
+                              TextOverflow.ellipsis,
+                            ),
+                            onTap: () {
+
+                              provider
+                                  .selectSourceSuggestion(place);
+
+                              _sourceController.text =
+                              place['display_name'];
+
+                              _mapController.move(
+                                provider.sourceLocation!,
+                                16,
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+
                   const SizedBox(height: 12),
 
-                  /// -------- DESTINATION FIELD --------
+                  /// DESTINATION FIELD + SWAP
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
-                          readOnly: true,
-                          controller: TextEditingController(
-                            text: locationProvider.destinationLabel,
-                          ),
+                          controller: _destinationController,
                           decoration: InputDecoration(
-                            hintText: "Destination",
+                            hintText: "Enter Destination",
                             prefixIcon: const Icon(
                               Icons.location_on,
                               color: Colors.red,
                             ),
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius:
+                              BorderRadius.circular(12),
                             ),
                           ),
-                          onTap: () {
-                            locationProvider.startSelectingDestination();
+                          onChanged: (value) {
+                            provider.searchDestination(value);
                           },
                         ),
                       ),
 
                       const SizedBox(width: 8),
 
-                      /// 🔁 Swap Icon (Right Side Between Fields)
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade200,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: IconButton(
-                          icon: const Icon(Icons.swap_vert),
-                          onPressed: locationProvider.swapLocations,
-                        ),
+                      IconButton(
+                        icon: const Icon(Icons.swap_vert),
+                        onPressed: () {
+
+                          provider.swapLocations();
+
+                          final temp =
+                              _sourceController.text;
+                          _sourceController.text =
+                              _destinationController.text;
+                          _destinationController.text = temp;
+
+                          if (provider.sourceLocation != null) {
+                            _mapController.move(
+                              provider.sourceLocation!,
+                              16,
+                            );
+                          }
+                        },
                       ),
                     ],
                   ),
+
+                  /// DESTINATION SUGGESTIONS
+                  if (provider.destinationSuggestions
+                      .isNotEmpty)
+                    SizedBox(
+                      height: 120,
+                      child: ListView.builder(
+                        itemCount: provider
+                            .destinationSuggestions.length,
+                        itemBuilder: (context, index) {
+                          final place = provider
+                              .destinationSuggestions[index];
+
+                          return ListTile(
+                            title: Text(
+                              place['display_name'],
+                              maxLines: 1,
+                              overflow:
+                              TextOverflow.ellipsis,
+                            ),
+                            onTap: () {
+
+                              provider
+                                  .selectDestinationSuggestion(
+                                  place);
+
+                              _destinationController.text =
+                              place['display_name'];
+
+                              _mapController.move(
+                                provider.destinationLocation!,
+                                16,
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
                 ],
               ),
             ),

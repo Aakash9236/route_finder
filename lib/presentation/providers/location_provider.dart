@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../data/services/geocoding_service.dart';
 import '../../data/services/location_service.dart';
 
 enum SelectionMode {
@@ -12,13 +13,19 @@ enum SelectionMode {
 class LocationProvider extends ChangeNotifier {
 
   final LocationService _locationService = LocationService();
+  final GeocodingService _geocodingService = GeocodingService();
 
   // ---------------- Labels ----------------
   String sourceLabel = "";
   String destinationLabel = "";
 
+  // ---------------- Suggestions ----------------
+  List<Map<String, dynamic>> sourceSuggestions = [];
+  List<Map<String, dynamic>> destinationSuggestions = [];
+
   // ---------------- State ----------------
   bool isLoading = false;
+  bool isSearching = false;
 
   LatLng? currentLatLng;
   LatLng? sourceLocation;
@@ -35,8 +42,6 @@ class LocationProvider extends ChangeNotifier {
       final position = await _locationService.getCurrentLocation();
 
       currentLatLng = LatLng(position.latitude, position.longitude);
-
-      // Default source = current location
       sourceLocation = currentLatLng;
       sourceLabel = "Current Location";
 
@@ -49,37 +54,91 @@ class LocationProvider extends ChangeNotifier {
     }
   }
 
-  // ---------------- Set Source ----------------
+  // ---------------- DIRECT SET METHODS (FIX ADDED) ----------------
   void setSource(LatLng latLng, {String label = "Custom Location"}) {
     sourceLocation = latLng;
     sourceLabel = label;
     notifyListeners();
   }
 
-  // ---------------- Set Destination ----------------
   void setDestination(LatLng latLng, {String label = "Custom Location"}) {
     destinationLocation = latLng;
     destinationLabel = label;
     notifyListeners();
   }
 
-  // ---------------- Selection Mode ----------------
-  void startSelectingSource() {
-    selectionMode = SelectionMode.selectingSource;
+  // ---------------- Autocomplete Search ----------------
+  Future<void> searchSource(String query) async {
+    if (query.isEmpty) {
+      sourceSuggestions.clear();
+      notifyListeners();
+      return;
+    }
+
+    sourceSuggestions =
+    await _geocodingService.searchAddress(query);
+
     notifyListeners();
   }
 
-  void startSelectingDestination() {
-    selectionMode = SelectionMode.selectingDestination;
+  Future<void> searchDestination(String query) async {
+    if (query.isEmpty) {
+      destinationSuggestions.clear();
+      notifyListeners();
+      return;
+    }
+
+    destinationSuggestions =
+    await _geocodingService.searchAddress(query);
+
     notifyListeners();
   }
 
-  void stopSelection() {
-    selectionMode = SelectionMode.none;
-    notifyListeners();
+  // ---------------- Select Suggestion ----------------
+  void selectSourceSuggestion(Map<String, dynamic> place) {
+    final lat = double.parse(place['lat']);
+    final lon = double.parse(place['lon']);
+
+    setSource(
+      LatLng(lat, lon),
+      label: place['display_name'],
+    );
+
+    sourceSuggestions.clear();
   }
 
-  // ---------------- Handle Map Tap ----------------
+  void selectDestinationSuggestion(Map<String, dynamic> place) {
+    final lat = double.parse(place['lat']);
+    final lon = double.parse(place['lon']);
+
+    setDestination(
+      LatLng(lat, lon),
+      label: place['display_name'],
+    );
+
+    destinationSuggestions.clear();
+  }
+
+  // ---------------- Manual Address ----------------
+  Future<void> setAddressAsSource(String address) async {
+    final latLng =
+    await _geocodingService.getCoordinatesFromAddress(address);
+
+    if (latLng != null) {
+      setSource(latLng, label: address);
+    }
+  }
+
+  Future<void> setAddressAsDestination(String address) async {
+    final latLng =
+    await _geocodingService.getCoordinatesFromAddress(address);
+
+    if (latLng != null) {
+      setDestination(latLng, label: address);
+    }
+  }
+
+  // ---------------- Map Tap Selection ----------------
   void handleMapTap(LatLng tappedLocation) {
 
     if (selectionMode == SelectionMode.selectingSource) {
@@ -100,12 +159,10 @@ class LocationProvider extends ChangeNotifier {
     }
 
     selectionMode = SelectionMode.none;
-    notifyListeners();
   }
 
-  // ---------------- Swap Locations ----------------
+  // ---------------- Swap ----------------
   void swapLocations() {
-
     final tempLocation = sourceLocation;
     final tempLabel = sourceLabel;
 
@@ -125,6 +182,9 @@ class LocationProvider extends ChangeNotifier {
 
     destinationLocation = null;
     destinationLabel = "";
+
+    sourceSuggestions.clear();
+    destinationSuggestions.clear();
 
     selectionMode = SelectionMode.none;
 
